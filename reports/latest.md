@@ -1,4 +1,4 @@
-# Cross-League Meta Report — 2026-12-08
+# Cross-League Meta Report — 2026-12-10
 
 Games from **2026-07-22** through **2026-10-13**.
 
