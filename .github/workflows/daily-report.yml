@@ -2,8 +2,10 @@ name: Daily meta report
 
 on:
   schedule:
-    # Daily 13:23 UTC = 9:23 AM ET (EDT). Off-minute to dodge the :00 rush.
-    - cron: "23 13 * * *"
+    # Google Drive's quota on the source CSV is usually open from about 22:30 to
+    # 05:00 UTC. GitHub starts this job hours late (typically 3-8), so 19:47
+    # lands in that window; the download step waits if it starts early.
+    - cron: "47 19 * * *"
   workflow_dispatch: {}
 
 permissions:
@@ -21,12 +23,24 @@ jobs:
       - name: Install dependencies
         run: uv sync
 
+      - name: Download match data
+        run: |
+          # Exit 75 = Drive quota used up: retry every 30 min for up to 5 hours.
+          for attempt in $(seq 1 11); do
+            rc=0
+            uv run python scripts/download_data.py || rc=$?
+            if [ "$rc" -ne 75 ]; then exit "$rc"; fi
+            if [ "$attempt" -lt 11 ]; then sleep 1800; fi
+          done
+          echo "::error::Google Drive download quota stayed exhausted for 5 hours; no new data today."
+          exit 75
+
       - name: Run pipeline
         run: |
           FLAGS=""
           # Mondays: also archive the dated weekly snapshot
           if [ "$(date -u +%u)" = "1" ]; then FLAGS="--snapshot"; fi
-          uv run python scripts/daily_report.py $FLAGS
+          uv run python scripts/daily_report.py --skip-download $FLAGS
 
       - name: Commit and push results
         run: |

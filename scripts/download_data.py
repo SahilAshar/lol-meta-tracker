@@ -5,11 +5,13 @@ oracleselixir.com/tools/downloads — the old S3 bucket is dead). Known file IDs
 are hardcoded below; if a year is missing or an ID goes stale, the folder page
 is scraped to rediscover IDs.
 
-Google Drive blocks direct downloads from cloud/CI IPs. We try multiple
-URL patterns with a persistent session (cookies) and fall back across them.
+The file is popular enough to hit Drive's per-file download quota most days.
+That is reported as DriveQuotaExceeded and exits with EXIT_QUOTA, so callers
+can wait and retry; no other URL or file ID helps while the quota is spent.
 """
 
 import argparse
+import html
 import re
 import sys
 import time
@@ -20,6 +22,15 @@ from common import CURRENT_YEAR, DATA_RAW, raw_csv_path
 
 DRIVE_FOLDER_ID = "1gLSw0RLjBbtaNy0dgnGQDAZOHIgCe-HH"
 DRIVE_FOLDER_URL = f"https://drive.google.com/drive/folders/{DRIVE_FOLDER_ID}"
+# Plain-HTML listing of the same folder; far simpler to parse than the app page.
+DRIVE_LISTING_URL = f"https://drive.google.com/embeddedfolderview?id={DRIVE_FOLDER_ID}"
+
+EXIT_QUOTA = 75  # EX_TEMPFAIL: try again later
+
+
+class DriveQuotaExceeded(RuntimeError):
+    """Drive is refusing downloads of this file until its quota resets."""
+
 
 FILE_IDS = {
     2020: "1dlSIczXShnv1vIfGNvBjgk-thMKA5j7d",
@@ -86,21 +97,33 @@ def _extract_confirm_url(html: str) -> str | None:
     return None
 
 
+def parse_folder_listing(page: str) -> dict[str, str]:
+    """Map file name -> file ID from Drive's embedded folder view."""
+    entries = re.findall(
+        r'id="entry-([A-Za-z0-9_-]+)".*?class="flip-entry-title">([^<]+)<',
+        page,
+        flags=re.DOTALL,
+    )
+    return {html.unescape(name).strip(): file_id for file_id, name in entries}
+
+
 def discover_file_id(year: int, session: requests.Session | None = None) -> str:
-    """Scrape the public Drive folder listing to find the file ID for a year."""
+    """Look up the file ID for a year in the public Drive folder listing."""
     s = session or requests
-    resp = s.get(DRIVE_FOLDER_URL, headers=UA, timeout=60)
+    resp = s.get(DRIVE_LISTING_URL, headers=UA, timeout=60)
     resp.raise_for_status()
-    html = resp.text
-    idx = html.find(csv_filename(year))
-    if idx == -1:
+    files = parse_folder_listing(resp.text)
+    if not files:
+        raise RuntimeError(f"Could not read any files from {DRIVE_LISTING_URL}")
+    if csv_filename(year) not in files:
         raise FileNotFoundError(
             f"{csv_filename(year)} not found in Drive folder {DRIVE_FOLDER_URL}"
         )
-    ids = re.findall(r'"([A-Za-z0-9_-]{28,44})"', html[max(0, idx - 2000) : idx])
-    if not ids:
-        raise RuntimeError(f"Could not extract a file ID for {year} from folder HTML")
-    return ids[-1]
+    return files[csv_filename(year)]
+
+
+def _is_quota_page(page: str) -> bool:
+    return "Quota exceeded" in page or "Too many users have viewed or downloaded" in page
 
 
 def _try_download(session: requests.Session, file_id: str) -> requests.Response | None:
@@ -119,6 +142,12 @@ def _try_download(session: requests.Session, file_id: str) -> requests.Response 
 
         # Got HTML — check for a virus-scan interstitial with a confirm link
         body = resp.text
+        if _is_quota_page(body):
+            raise DriveQuotaExceeded(
+                "Google Drive's download quota for this file is used up "
+                "('Too many users have viewed or downloaded this file recently'). "
+                "Try again later; it has usually worked from about 22:30 to 05:00 UTC."
+            )
         confirm_url = _extract_confirm_url(body)
         if confirm_url:
             print(f"  {label} returned interstitial, following confirm link...")
@@ -186,7 +215,7 @@ def download(year: int, force: bool = False) -> None:
     print(f"Saved {dest} ({size / 1e6:.1f} MB)")
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--year", type=int, default=CURRENT_YEAR)
     parser.add_argument("--force", action="store_true", help="Re-download even if file exists")
@@ -194,7 +223,12 @@ def main() -> None:
 
     if raw_csv_path(args.year).exists() and not args.force:
         print(f"{raw_csv_path(args.year)} already exists; re-downloading to get latest games.")
-    download(args.year, force=args.force)
+    try:
+        download(args.year, force=args.force)
+    except DriveQuotaExceeded as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return EXIT_QUOTA
+    return 0
 
 
 if __name__ == "__main__":
