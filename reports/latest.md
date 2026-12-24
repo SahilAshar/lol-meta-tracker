@@ -1,4 +1,4 @@
-# Cross-League Meta Report — 2026-12-13
+# Cross-League Meta Report — 2026-12-24
 
 Games from **2026-07-22** through **2026-10-13**.
 
@@ -7,7 +7,7 @@ Games from **2026-07-22** through **2026-10-13**.
 | League | Games |
 |---|---|
 | LCK | 153 |
-| LPL | 221 |
+| LPL | 222 |
 | LEC | 137 |
 | LCS | 126 |
 
@@ -28,16 +28,16 @@ Games from **2026-07-22** through **2026-10-13**.
 | Jarvan IV | 29% | 25% | 30% | 23% | 27% |
 | Ezreal | 27% | 25% | 24% | 29% | 27% |
 | Syndra | 23% | 23% | 26% | 22% | 23% |
-| Lee Sin | 27% | 22% | 21% | 21% | 23% |
+| Lee Sin | 27% | 23% | 21% | 21% | 23% |
 | Lucian | 18% | 19% | 23% | 29% | 22% |
 | Ambessa | 18% | 24% | 26% | 20% | 22% |
 | Orianna | 19% | 17% | 26% | 25% | 22% |
 | Jhin | 27% | 22% | 18% | 18% | 21% |
 | Gnar | 15% | 20% | 18% | 29% | 21% |
 | Viktor | 18% | 14% | 29% | 19% | 20% |
-| Milio | 18% | 19% | 17% | 25% | 20% |
+| Milio | 18% | 18% | 17% | 25% | 20% |
 | K'Sante | 18% | 20% | 16% | 25% | 20% |
-| Jayce | 22% | 19% | 17% | 21% | 20% |
+| Jayce | 22% | 18% | 17% | 21% | 20% |
 
 ## LCK
 
@@ -84,23 +84,23 @@ Games from **2026-07-22** through **2026-10-13**.
 | Jarvan IV | 25% | 55 |
 | Ambessa | 24% | 53 |
 | Seraphine | 23% | 51 |
+| Lee Sin | 23% | 50 |
 | Syndra | 23% | 50 |
 | Jhin | 22% | 49 |
-| Lee Sin | 22% | 49 |
 
 **Top bans**
 
 | Champion | Rate | Games |
 |---|---|---|
-| Cassiopeia | 68% | 151 |
-| Orianna | 60% | 132 |
-| Poppy | 57% | 127 |
+| Cassiopeia | 68% | 152 |
+| Orianna | 60% | 133 |
+| Poppy | 58% | 128 |
 | Vi | 48% | 106 |
 | Nocturne | 44% | 98 |
 | Vayne | 42% | 93 |
-| Ezreal | 40% | 89 |
+| Ezreal | 41% | 90 |
 | Akali | 39% | 87 |
-| Lucian | 33% | 74 |
+| Lucian | 34% | 75 |
 | Jarvan IV | 31% | 68 |
 
 ## LEC
