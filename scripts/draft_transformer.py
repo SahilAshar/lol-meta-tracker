@@ -1,6 +1,7 @@
 """Small causal transformer over the draft sequence with learned champion embeddings.
 
-Each game is a 20-slot sequence (standard tournament draft order). At slot t the
+Each game is a 20-slot sequence in the order the draft was played, whichever
+side opened it (slots mean first/second team, not blue/red). At slot t the
 model sees the champions chosen at slots < t plus the metadata of slot t (draft
 position, ban/pick, side, league, fearless, game-in-series) and predicts the
 champion chosen at slot t over the champions still available. Champion identity
@@ -33,8 +34,15 @@ from draft_dataset import DRAFT_SEQUENCE
 PAD, START, MISSED = 0, 1, 2
 N_SPECIALS = 3
 SLOT_TYPE = torch.tensor([int(d == "ban") for _, d, _, _ in DRAFT_SEQUENCE])
-SLOT_SIDE = torch.tensor([int(s == "Blue") for _, _, s, _ in DRAFT_SEQUENCE])
+# 1 where the team that opened the draft acts (DRAFT_SEQUENCE has blue opening).
+SLOT_FIRST = torch.tensor([int(s == "Blue") for _, _, s, _ in DRAFT_SEQUENCE])
 SEQ_TO_SLOT = {seq: i for i, (seq, _, _, _) in enumerate(DRAFT_SEQUENCE)}
+
+
+def slot_is_blue(blue_first: torch.Tensor) -> torch.Tensor:
+    """(games x 20) map side acting at each slot, given who opened each draft."""
+    first = SLOT_FIRST.to(blue_first.device)[None]
+    return torch.where(blue_first[:, None] == 1, first, 1 - first)
 
 
 @dataclass
@@ -76,7 +84,8 @@ def build_games(seq_df: pd.DataFrame, vocab: Vocab) -> pd.DataFrame:
     """One row per game with fixed-length slot arrays.
 
     Columns: champ (20, id or 0 where no decision), target (20, id or -100),
-    avail (20 x vocab.size bool), plus league/fearless/game_in_series/date.
+    avail (20 x vocab.size bool), plus league/fearless/game_in_series/date and
+    blue_first (1 if blue opened the draft).
     """
     leagues = sorted(seq_df.league.unique())
     lidx = {lg: i for i, lg in enumerate(leagues)}
@@ -106,6 +115,7 @@ def build_games(seq_df: pd.DataFrame, vocab: Vocab) -> pd.DataFrame:
             "gameid": gameid, "date": g.date.iloc[0],
             "league_id": lidx[g.league.iloc[0]],
             "fearless": int(g.fearless.iloc[0]),
+            "blue_first": int(g.is_blue.iloc[0] == g.is_first.iloc[0]),
             "game_in_series": min(int(g.game_in_series.iloc[0]), 7),
             "champ": champ, "target": target, "avail": avail,
         })
@@ -124,6 +134,7 @@ def to_tensors(games: pd.DataFrame) -> dict[str, torch.Tensor]:
         "avail": torch.from_numpy(np.stack(games.avail.to_numpy())),
         "league": torch.from_numpy(games.league_id.to_numpy(np.int64)),
         "fearless": torch.from_numpy(games.fearless.to_numpy(np.int64)),
+        "blue_first": torch.from_numpy(games.blue_first.to_numpy(np.int64)),
         "gis": torch.from_numpy(games.game_in_series.to_numpy(np.int64) - 1),
         "date": torch.from_numpy(
             games.date.to_numpy(dtype="datetime64[D]").astype(np.int64)
@@ -169,7 +180,7 @@ class DraftTransformer(nn.Module):
             self.champ_emb(prev)
             + self.pos_emb(slots)[None]
             + self.type_emb(SLOT_TYPE.to(prev.device))[None]
-            + self.side_emb(SLOT_SIDE.to(prev.device))[None]
+            + self.side_emb(slot_is_blue(batch["blue_first"]))
             + (
                 self.league_emb(batch["league"])
                 + self.fearless_emb(batch["fearless"])

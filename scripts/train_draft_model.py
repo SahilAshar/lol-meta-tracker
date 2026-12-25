@@ -41,7 +41,7 @@ from common import DATA_PROCESSED
 
 FEATURES_V05 = [
     "pick_rate", "ban_rate", "presence", "team_usage", "opp_usage",
-    "is_ban", "phase2", "is_blue", "ordinal", "fearless", "game_in_series",
+    "is_ban", "phase2", "is_blue", "is_first", "ordinal", "fearless", "game_in_series",
     "role_need", "role_overlap_max",
 ]
 FEATURES_V06 = FEATURES_V05 + ["player_pool", "player_wr"]

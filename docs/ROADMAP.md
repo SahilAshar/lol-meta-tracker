@@ -214,6 +214,13 @@ shelved — the launch moment is the column, not the model story.
 
 ## Known issues
 
+- **Draft order was wrong for red-first games until 2026-12-24.** `draft_dataset.py`
+  replayed every draft with blue opening, but red opened 986 of 1,552 major-league
+  games in 2026 (none in 2024-25). It now reads `firstPick`, and groups series by the
+  `game` column instead of calendar day, which had mislabelled LPL 2025 as
+  non-fearless. Rebuild the draft tables before training. Pick/ban accuracies
+  published before this date (including 16.0% top-1) used the wrong order and need
+  a rerun; the finished-draft win results (v0.9) do not depend on order.
 - ~~Oracle's Elixir flagged some 2026 draft/champion-select data as incorrect~~
   **Resolved**: this was the "Side-Selection Bug" (blue side no longer guaranteed to
   pick first; parser assumed it was) — fix deployed + broken games reparsed as of

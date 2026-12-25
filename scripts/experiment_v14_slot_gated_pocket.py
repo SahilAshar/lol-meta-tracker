@@ -49,8 +49,8 @@ import torch.nn as nn
 
 from common import DATA_PROCESSED
 from draft_transformer import (
-    SEQ_TO_SLOT, SLOT_SIDE, SLOT_TYPE, Config, DraftTransformer, Vocab,
-    attach_scores, build_games, masked_loss, probs_for, to_tensors,
+    SEQ_TO_SLOT, SLOT_TYPE, Config, DraftTransformer, Vocab,
+    attach_scores, build_games, masked_loss, probs_for, slot_is_blue, to_tensors,
 )
 from experiment_v13_pocket_conditioning import (
     ATTR_CACHE, BASELINE_CANARY, FEATURES, NOISE_BAND, N_BOOTSTRAP, SEEDS,
@@ -89,7 +89,7 @@ class SlotGatedPocketTransformer(DraftTransformer):
             self.champ_emb(prev)
             + self.pos_emb(slots)[None]
             + self.type_emb(stype)[None]
-            + self.side_emb(SLOT_SIDE.to(prev.device))[None]
+            + self.side_emb(slot_is_blue(batch["blue_first"]))
             + (
                 self.league_emb(batch["league"])
                 + self.fearless_emb(batch["fearless"])

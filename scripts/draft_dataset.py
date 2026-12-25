@@ -31,10 +31,11 @@ four picks the remaining role's player dominates the score. For bans the
 relevant roster is the opponent's — bans target what their players are
 dangerous on in their open roles.
 
-Draft order assumes the standard tournament sequence with blue banning/picking
-first. NOTE: as of 2026 blue is no longer guaranteed to pick first; Oracle's
-Elixir data does not record which team opened the draft, so sequence indices are
-approximate for a minority of games. Team-level ban/pick ordinals are exact.
+Draft order follows Oracle's Elixir's firstPick flag. Blue always opened the
+draft through 2025; from 2026 the team with First Selection can take side or
+pick order, and red opens most major-league games. Slot k of the sequence always
+means the same turn (e.g. seq 7 is the opening pick); is_blue is the map side
+of the team acting and is_first says whether that team opened the draft.
 
 v0.8 extends the build across seasons (--years 2024 2025 2026). All rolling
 windows are date-based and end the day before each game, so multi-year data
@@ -95,7 +96,8 @@ MIN_ROLE_GAMES = 5  # below this, back off to uniform over ever-played roles
 
 ROLES = ["top", "jng", "mid", "bot", "sup"]
 
-# (sequence index, decision type, side, per-team ordinal), standard tournament draft.
+# (sequence index, decision type, side, per-team ordinal), standard tournament
+# draft with blue opening. Use draft_sequence(first) for the order of a real game.
 DRAFT_SEQUENCE = [
     (1, "ban", "Blue", 1), (2, "ban", "Red", 1), (3, "ban", "Blue", 2),
     (4, "ban", "Red", 2), (5, "ban", "Blue", 3), (6, "ban", "Red", 3),
@@ -106,6 +108,48 @@ DRAFT_SEQUENCE = [
     (17, "pick", "Red", 4), (18, "pick", "Blue", 4), (19, "pick", "Blue", 5),
     (20, "pick", "Red", 5),
 ]
+OTHER_SIDE = {"Blue": "Red", "Red": "Blue"}
+
+
+def draft_sequence(first: str) -> list[tuple[int, str, str, int]]:
+    """The 20 draft turns when `first` ("Blue" or "Red") opens the draft."""
+    if first == "Blue":
+        return DRAFT_SEQUENCE
+    return [(seq, d, OTHER_SIDE[side], n) for seq, d, side, n in DRAFT_SEQUENCE]
+
+
+def first_pick_sides(teams: pd.DataFrame) -> dict[str, str]:
+    """gameid -> side that opened the draft. Fails if the flag is unusable,
+    because guessing blue silently corrupts every draft state in the game."""
+    flagged = teams[teams.firstPick == 1]
+    first = flagged.drop_duplicates("gameid").set_index("gameid").side
+    bad = set(teams.gameid) - set(first.index)
+    bad |= set(flagged.gameid[flagged.gameid.duplicated()])
+    if bad:
+        raise ValueError(f"{len(bad)} games without exactly one first-pick team, "
+                         f"e.g. {sorted(bad)[:3]}")
+    return first.to_dict()
+
+
+def series_ids(teams: pd.DataFrame) -> dict[str, int]:
+    """gameid -> series id. A new series starts when a team pair's `game` number
+    stops increasing or more than a day passes. Calendar days are not enough: series
+    cross midnight UTC, and two teams can play separate matches on one day."""
+    games = teams.groupby("gameid").agg(
+        league=("league", "first"), date=("date", "first"), game=("game", "first"),
+        pair=("teamname", lambda s: tuple(sorted(s.astype(str)))),
+    ).sort_values(["date", "game"])
+    out: dict[str, int] = {}
+    last: dict[tuple, tuple] = {}  # (league, pair) -> (series id, game, date)
+    for gameid, g in games.iterrows():
+        key = (g.league, g["pair"])
+        prev = last.get(key)
+        same = (prev is not None and g.game > prev[1]
+                and g.date - prev[2] <= pd.Timedelta(days=1))
+        sid = prev[0] if same else len(out)
+        out[gameid] = sid
+        last[key] = (sid, g.game, g.date)
+    return out
 
 
 def load_games(years: list[int]) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -140,7 +184,9 @@ def load_games(years: list[int]) -> tuple[pd.DataFrame, pd.DataFrame]:
     return players, teams
 
 
-def detect_fearless(players: pd.DataFrame) -> set[tuple[str, int]]:
+def detect_fearless(
+    players: pd.DataFrame, series: dict[str, int],
+) -> set[tuple[str, int]]:
     """A (league, year) is fearless if champions never repeat within a series.
 
     Detected per season: several leagues adopted fearless draft between 2024
@@ -148,14 +194,12 @@ def detect_fearless(players: pd.DataFrame) -> set[tuple[str, int]]:
     """
     fearless = set()
     for (lg, yr), lgdf in players.groupby(["league", players.day.dt.year]):
-        game_info = lgdf.groupby("gameid").agg(
-            day=("day", "first"),
-            teams=("teamname", lambda s: tuple(sorted(s.unique()))),
-        )
         champs = lgdf.groupby("gameid")["champion"].apply(set)
         overlaps = pairs = 0
-        for _, gids in game_info.groupby(["day", "teams"]).groups.items():
-            gids = list(gids)
+        by_series: dict[int, list[str]] = {}
+        for gid in champs.index:
+            by_series.setdefault(series[gid], []).append(gid)
+        for gids in by_series.values():
             for i in range(len(gids)):
                 for j in range(i + 1, len(gids)):
                     pairs += 1
@@ -527,7 +571,9 @@ def build(years: list[int], soloq_floor: str = DEFAULT_FLOOR_ISO,
     players, teams = load_games(years)
     champs = sorted(players.champion.dropna().unique())
     cidx = {c: i for i, c in enumerate(champs)}
-    fearless_leagues = detect_fearless(players)
+    series = series_ids(teams)
+    first_side = first_pick_sides(teams)
+    fearless_leagues = detect_fearless(players, series)
     print(f"champions: {len(champs)}, fearless league-years: {sorted(fearless_leagues)}")
 
     rates = RollingRates(players, teams, champs)
@@ -561,8 +607,8 @@ def build(years: list[int], soloq_floor: str = DEFAULT_FLOOR_ISO,
             "picks": [row[f"pick{i}"] for i in range(1, 6)],
         }
 
-    # Series key for fearless state: same league/day/team-pair, ordered by date.
-    series_prior: dict[tuple, list] = {}
+    # Champions used so far in each series, for fearless state.
+    series_prior: dict[int, list] = {}
     role_share_cache: dict[pd.Timestamp, np.ndarray] = {}
     pool_cache: dict[tuple[str, pd.Timestamp], tuple[np.ndarray, np.ndarray]] = {}
     roster_cache: dict[tuple[str, pd.Timestamp], dict[str, str]] = {}
@@ -584,8 +630,8 @@ def build(years: list[int], soloq_floor: str = DEFAULT_FLOOR_ISO,
             continue
 
         league, day = rec["league"], rec["day"]
-        pair = tuple(sorted([rec["Blue"]["team"], rec["Red"]["team"]]))
-        skey = (league, day, pair)
+        skey = series[gameid]
+        first = first_side[gameid]
         fearless = (league, day.year) in fearless_leagues
         unavailable_series = (
             set().union(*series_prior.get(skey, [set()])) if fearless else set()
@@ -604,14 +650,15 @@ def build(years: list[int], soloq_floor: str = DEFAULT_FLOOR_ISO,
         picks_so_far: dict[str, list[str]] = {"Blue": [], "Red": []}
         game_num = len(series_prior.get(skey, []))
         series_prior_str = "|".join(sorted(unavailable_series))
-        for seq, dtype, side, ordinal in DRAFT_SEQUENCE:
+        for seq, dtype, side, ordinal in draft_sequence(first):
             actual = rec[side]["bans" if dtype == "ban" else "picks"][ordinal - 1]
             if not isinstance(actual, str):
                 continue  # missed ban: no decision was made, state unchanged
             seq_rows.append({
                 "gameid": gameid, "date": rec["date"], "league": league,
                 "seq": seq, "is_ban": int(dtype == "ban"),
-                "is_blue": int(side == "Blue"), "ordinal": ordinal,
+                "is_blue": int(side == "Blue"), "is_first": int(side == first),
+                "ordinal": ordinal,
                 "fearless": int(fearless), "game_in_series": game_num + 1,
                 "team": rec[side]["team"], "champion": actual,
                 "series_prior": series_prior_str,
@@ -704,6 +751,7 @@ def build(years: list[int], soloq_floor: str = DEFAULT_FLOOR_ISO,
                 "is_ban": int(dtype == "ban"),
                 "phase2": int(seq > 12),
                 "is_blue": int(side == "Blue"),
+                "is_first": int(side == first),
                 "ordinal": ordinal,
                 "fearless": int(fearless),
                 "game_in_series": game_num + 1,

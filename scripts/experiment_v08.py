@@ -45,7 +45,7 @@ def load_multi() -> tuple[pd.DataFrame, pd.DataFrame]:
     ds = ds.drop(columns=["team"])
     for c in ds.columns[ds.dtypes == "float64"]:
         ds[c] = ds[c].astype("float32")
-    for c in ("is_ban", "phase2", "is_blue", "ordinal", "fearless",
+    for c in ("is_ban", "phase2", "is_blue", "is_first", "ordinal", "fearless",
               "game_in_series", "seq", "label"):
         ds[c] = ds[c].astype("int8")
     ds["candidate"] = ds["candidate"].astype("category")

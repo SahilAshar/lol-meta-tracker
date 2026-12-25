@@ -12,7 +12,7 @@ their immediately next pick slot, had it been left on the board:
 v0 approximations, flagged: everything else stays teacher-forced (the actual
 later draft, including phase-2 bans, is held fixed — hence "immediately next
 opponent pick slot" only); a MISSED token at a pick slot is out-of-
-distribution for the model. R-P5 (slot 20) has no later opponent pick and is
+distribution for the model. 2nd-P5 (slot 20) has no later opponent pick and is
 unscored. This is the seed of decision valuation (denial ~ demand x
 strength), not the valuation itself.
 
@@ -44,7 +44,7 @@ CFG_BASE = dict(d_model=192, n_layers=4, n_heads=6)
 
 PICK_SLOTS = [i for i, (_, d, _, _) in enumerate(DRAFT_SEQUENCE) if d == "pick"]
 SLOT_LABEL = {
-    i: f"{s[0]}-P{o}" for i, (_, d, s, o) in enumerate(DRAFT_SEQUENCE)
+    i: f"{'1st' if s == 'Blue' else '2nd'}-P{o}" for i, (_, d, s, o) in enumerate(DRAFT_SEQUENCE)
     if d == "pick"
 }
 
