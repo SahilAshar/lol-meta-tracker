@@ -33,6 +33,7 @@ Stdlib only — runs on a bare Codespaces image, no venv needed.
 from __future__ import annotations
 
 import argparse
+import http.client
 import gzip
 import json
 import os
@@ -184,7 +185,9 @@ class RegionScraper(threading.Thread):
                     return None
                 else:  # 404 etc: skip this resource
                     return None
-            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+            # OSError: a connection dropped mid-answer isn't wrapped in URLError, and
+            # used to end that region's thread for good.
+            except (OSError, http.client.HTTPException, json.JSONDecodeError):
                 time.sleep(5 * (attempt + 1))
         return None
 
